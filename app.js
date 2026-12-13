@@ -14,7 +14,7 @@
   const AUTH_KEY = "trip-auth";      // 토큰, 저장소, 내가 누구인지
   const STATUSES = ["확정", "미정", "예약 필요"];
   const STATUS_CLASS = { "확정": "status-ok", "미정": "status-maybe", "예약 필요": "status-book" };
-  const CATEGORIES = ["숙소", "식당", "관광", "교통"];
+  const CATEGORIES = ["숙소", "식당", "카페", "관광", "교통"];
   const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
   const NEW_PLACE = "__new";
 
@@ -852,7 +852,7 @@
 
   /* ==================== 장소 탭 ==================== */
 
-  const CATEGORY_ICON = { "숙소": "🏨", "식당": "🍽️", "관광": "🎄", "교통": "🚃" };
+  const CATEGORY_ICON = { "숙소": "🏨", "식당": "🍽️", "카페": "☕", "관광": "🎄", "교통": "🚃" };
   const MAP_URL_ERROR = "구글맵 링크를 찾지 못했어요. https:// 로 시작하는 주소를 붙여 넣어 주세요.";
 
   // 구글맵 공유 글("가게 이름 https://…")에서 주소만 꺼냅니다. 비었으면 "", 주소가 없으면 null
@@ -960,7 +960,7 @@
     }, ...text);
     const shown = CATEGORIES.filter((c) => !view.category || c === view.category);
     return [
-      el("div", { class: "days", role: "group", "aria-label": "장소 종류" },
+      el("div", { class: "days kinds", role: "group", "aria-label": "장소 종류" },
         pick("", "전체"),
         CATEGORIES.map((c) => pick(c, el("span", { "aria-hidden": "true" }, CATEGORY_ICON[c]), el("small", {}, c)))),
       ...shown.map((c) => {
@@ -1022,7 +1022,7 @@
   const SPENDS = Object.keys(SPEND_ICON);
   const PAYS = ["현금", "카드"];
   // 장소 종류 → 지출 항목 (일정에서 바로 지출을 적을 때 사용)
-  const SPEND_OF_PLACE = { "숙소": "숙박", "식당": "식비", "관광": "관광·입장료", "교통": "교통" };
+  const SPEND_OF_PLACE = { "숙소": "숙박", "식당": "식비", "카페": "식비", "관광": "관광·입장료", "교통": "교통" };
 
   const yen = (n) => `¥${Math.round(n).toLocaleString("ko-KR")}`;
   const won = (n) => `약 ${Math.round((n * data.settings.krwPer100Jpy) / 100).toLocaleString("ko-KR")}원`;
