@@ -57,6 +57,25 @@
     data.baseline = JSON.parse(JSON.stringify(Object.fromEntries(BASE_KEYS.map((k) => [k, base[k]]))));
   }
 
+  // 화면 크기(%)는 휴대폰마다 따로 저장합니다. 화면 전체가 같은 비율로 커지거나 작아집니다.
+  const SCALE_KEY = "trip-scale";
+  const SCALES = [70, 80, 90, 100, 110, 120];
+  const viewportTag = document.querySelector("meta[name=viewport]");
+  const normalViewport = viewportTag.content;
+  let scale = SCALES.includes(readStored(SCALE_KEY, 100)) ? readStored(SCALE_KEY, 100) : 100;
+  function applyScale() {
+    if (scale === 100) {
+      viewportTag.content = normalViewport;
+      return;
+    }
+    const ratio = scale / 100;
+    // 아이폰은 작은 글씨 입력칸을 누르면 화면을 멋대로 확대하므로 막습니다. (두 손가락 확대는 그대로 됨)
+    const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) ? `, maximum-scale=${ratio}` : "";
+    // 너비를 적지 않으면 휴대폰이 방향에 맞춰 알아서 계산합니다.
+    viewportTag.content = `initial-scale=${ratio}${iphone}, viewport-fit=cover`;
+  }
+  applyScale();
+
   const auth = readStored(AUTH_KEY, {});
   const queue = readStored(QUEUE_KEY, []);
   const uploads = readStored(UPLOAD_KEY, []);
@@ -78,7 +97,7 @@
     }
     if (op.type === "settings") { // 예산·현금·환율
       const before = {};
-      Object.keys(op.fields).forEach((k) => { before[k] = target.settings[k]; });
+      Object.keys(op.fields).forEach((k) => { before[k] = target.settings[k] === undefined ? null : target.settings[k]; });
       Object.assign(target.settings, op.fields);
       return { type: "settings", fields: before };
     }
@@ -1009,6 +1028,17 @@
   const won = (n) => `약 ${Math.round((n * data.settings.krwPer100Jpy) / 100).toLocaleString("ko-KR")}원`;
   const sumOf = (list) => list.reduce((total, x) => total + x.amount, 0);
 
+  // "둘 다"로 적은 지출은 사람 수만큼 똑같이 나눕니다. 1엔이 남으면 첫 번째 사람 몫에 더합니다.
+  const BOTH = "both";
+  function shareOf(amount, payer, personId) {
+    if (payer !== BOTH) return payer === personId ? amount : 0;
+    const count = data.people.length;
+    const index = data.people.findIndex((p) => p.id === personId);
+    return Math.floor(amount / count) + (index < amount % count ? 1 : 0);
+  }
+  const shareText = (amount) => data.people.map((p) => `${p.name} ${yen(shareOf(amount, BOTH, p.id))}`).join(" · ");
+  const personSum = (list, person) => list.reduce((total, x) => total + shareOf(x.amount, x.payer, person.id), 0);
+
   // 쉼표·전각 숫자가 섞여 있어도 숫자만 읽습니다.
   const readNumber = (text) => Number(text.normalize("NFKC").replace(/[^\d.]/g, "")) || 0;
 
@@ -1037,32 +1067,32 @@
       }
     }, text));
     return el("div", {}, el("div", { class: "label" }, label),
-      el("div", { class: "choice", role: "group", "aria-label": label }, buttons));
+      el("div", { class: options.length === 3 ? "choice three" : "choice", role: "group", "aria-label": label }, buttons));
+  }
+
+  // 예산과 현금은 사람마다 따로 (settings의 budget_p1, cash_p1 …)
+  function personTile(person) {
+    const spent = personSum(data.expenses, person);
+    const cashSpent = personSum(data.expenses.filter((x) => x.pay === "현금"), person);
+    const left = (label, limit, used, overText) => limit > 0 && el("span", { class: "left" },
+      el("span", {}, label),
+      el("strong", { class: used > limit ? "over" : "" },
+        used > limit ? `${yen(used - limit)} ${overText}` : yen(limit - used)));
+    return el("div", { class: "tile" },
+      el("span", { class: "label" }, `${person.name} 쓴 돈`),
+      el("strong", {}, yen(spent)),
+      el("span", { class: "sub" }, won(spent)),
+      left("남은 예산", data.settings[`budget_${person.id}`] || 0, spent, "초과"),
+      left("남은 현금", data.settings[`cash_${person.id}`] || 0, cashSpent, "부족"));
   }
 
   function spendSummary() {
-    const { budgetJpy, cashJpy } = data.settings;
     const total = sumOf(data.expenses);
-    const cashLeft = cashJpy - sumOf(data.expenses.filter((x) => x.pay === "현금"));
-    const left = budgetJpy - total;
-    const tile = (label, isSet, amount, overText) => el("div", { class: "tile" },
-      el("span", { class: "label" }, label),
-      isSet
-        ? el("strong", { class: amount < 0 ? "over" : "" }, amount < 0 ? `${yen(-amount)} ${overText}` : yen(amount))
-        : el("span", { class: "sub" }, "아직 입력 안 함"),
-      isSet && amount >= 0 && el("span", { class: "sub" }, won(amount)));
-
     return el("section", { class: "spend-top" },
-      el("div", { class: "label" }, "총 지출"),
+      el("div", { class: "label" }, "둘이 쓴 돈 모두"),
       el("p", { class: "hero" }, yen(total)),
       el("p", { class: "sub" }, won(total)),
-      budgetJpy > 0 && el("div", {
-        class: "meter", role: "img", "aria-label": `예산 ${yen(budgetJpy)} 중 ${Math.round((total / budgetJpy) * 100)}% 사용`
-      }, el("span", { class: left < 0 ? "over" : "", style: `width:${Math.min(100, (total / budgetJpy) * 100)}%` })),
-      budgetJpy > 0 && el("p", { class: "sub" }, `예산 ${yen(budgetJpy)} 중 ${Math.round((total / budgetJpy) * 100)}% 사용`),
-      el("div", { class: "tiles" },
-        tile("남은 예산", budgetJpy > 0, left, "초과"),
-        tile("남은 현금", cashJpy > 0, cashLeft, "부족")),
+      el("div", { class: "tiles" }, data.people.map(personTile)),
       el("button", { type: "button", class: "btn wide", "data-key": "money", onclick: openMoneySheet }, "⚙️ 예산·현금·환율 정하기"));
   }
 
@@ -1076,33 +1106,23 @@
         el("div", { class: "bar", "aria-hidden": "true" }, el("span", { style: `width:${(r.amount / max) * 100}%` }))))));
   }
 
-  function splitBox() {
-    const tile = (label, list) => el("div", { class: "tile" },
-      el("span", { class: "label" }, label), el("strong", {}, yen(sumOf(list))));
-    const paid = data.people.map((p) => ({ name: p.name, list: data.expenses.filter((x) => x.payer === p.id) }));
-    let even = "";
-    if (paid.length === 2) {
-      const gap = sumOf(paid[0].list) - sumOf(paid[1].list);
-      const [from, to] = gap > 0 ? [paid[1], paid[0]] : [paid[0], paid[1]];
-      even = Math.abs(gap) < 2 ? "두 사람이 똑같이 냈어요."
-        : `반씩 나누려면: ${from.name} → ${to.name} ${yen(Math.abs(gap) / 2)}`;
-    }
+  function payBox() {
     return el("section", { class: "card-box" },
-      el("h2", {}, "나눠 보기"),
-      el("div", { class: "tiles" },
-        PAYS.map((p) => tile(p === "현금" ? "💴 현금" : "💳 카드", data.expenses.filter((x) => x.pay === p))),
-        paid.map((p) => tile(`${p.name} 낸 돈`, p.list))),
-      el("p", { class: "sub" }, even));
+      el("h2", {}, "결제수단별"),
+      el("div", { class: "tiles" }, PAYS.map((p) => el("div", { class: "tile" },
+        el("span", { class: "label" }, p === "현금" ? "💴 현금" : "💳 카드"),
+        el("strong", {}, yen(sumOf(data.expenses.filter((x) => x.pay === p))))))));
   }
 
   function expenseLine(x) {
-    const payer = data.people.find((p) => p.id === x.payer);
+    const person = data.people.find((p) => p.id === x.payer);
+    const payer = x.payer === BOTH ? `둘 다 (${shareText(x.amount)})` : person ? person.name : "?";
     return el("li", {}, el("button", {
       type: "button", class: "line", "data-id": x.id, "data-key": `spend-${x.id}`, onclick: () => openExpenseSheet(x)
     },
       el("span", { "aria-hidden": "true" }, SPEND_ICON[x.category] || "📦"),
       el("span", { class: "line-title" }, x.memo || x.category,
-        el("small", {}, `${x.memo ? `${x.category} · ` : ""}${x.pay} · ${payer ? payer.name : "?"}`)),
+        el("small", {}, `${x.memo ? `${x.category} · ` : ""}${x.pay} · ${payer}`)),
       el("strong", {}, yen(x.amount))));
   }
 
@@ -1124,7 +1144,7 @@
         el("ol", { class: "lines" }, onDate(d).sort((a, b) => (a.id < b.id ? 1 : -1)).map(expenseLine)))),
       bars("항목별", spends),
       bars("날짜별", dates.map((d) => ({ label: dayLabel(d), amount: sumOf(onDate(d)) }))),
-      splitBox()
+      payBox()
     ];
   }
 
@@ -1135,7 +1155,11 @@
     let { category, pay, payer } = start;
 
     const converted = el("p", { class: "sub", "aria-live": "polite" });
-    const showWon = (n) => { converted.textContent = n ? won(n) : `100엔 = ${data.settings.krwPer100Jpy}원으로 계산해요`; };
+    const shares = el("p", { class: "sub", "aria-live": "polite" });
+    const showWon = (n) => {
+      converted.textContent = n ? won(n) : `100엔 = ${data.settings.krwPer100Jpy}원으로 계산해요`;
+      shares.textContent = payer === BOTH ? (n ? `반씩 적혀요: ${shareText(n)}` : "금액을 반씩 나눠서 적어요") : "";
+    };
     const amount = yenInput(start.amount, showWon);
     amount.classList.add("amount");
     showWon(start.amount);
@@ -1173,7 +1197,11 @@
       converted,
       choice(SPENDS.map((c) => [c, `${SPEND_ICON[c]} ${c}`]), category, "항목", (v) => { category = v; }),
       choice([["현금", "💴 현금"], ["카드", "💳 카드"]], pay, "결제수단", (v) => { pay = v; }),
-      choice(data.people.map((p) => [p.id, p.name]), payer, "낸 사람", (v) => { payer = v; }),
+      choice([...data.people.map((p) => [p.id, p.name]), [BOTH, "둘 다 반반"]], payer, "낸 사람", (v) => {
+        payer = v;
+        showWon(readNumber(amount.value));
+      }),
+      shares,
       field("메모 (선택)", memo),
       field("날짜", date),
       expense && el("p", { class: "stamp" }, stampText(expense))
@@ -1195,30 +1223,28 @@
   }
 
   function openMoneySheet() {
-    const { budgetJpy, cashJpy, krwPer100Jpy } = data.settings;
-    const budget = yenInput(budgetJpy);
-    const cash = yenInput(cashJpy);
-    const rate = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", value: krwPer100Jpy });
+    const { settings } = data;
+    const boxes = data.people.flatMap((p) => [["budget", "총 예산"], ["cash", "가져간 현금"]].map(([kind, label]) => {
+      const key = `${kind}_${p.id}`;
+      return { key, label: `${p.name} ${label} (엔)`, input: yenInput(settings[key]) };
+    }));
+    const rate = el("input", { type: "text", inputmode: "decimal", autocomplete: "off", value: settings.krwPer100Jpy });
     const error = el("p", { class: "error", role: "alert" });
     openSheet("예산·현금·환율", [
       error,
-      field("총 예산 (엔, 둘이 합쳐서)", budget),
-      field("가져간 현금 (엔, 둘이 합쳐서)", cash),
+      boxes.map((b) => field(b.label, b.input)),
       field("환율 (100엔이 몇 원인지)", rate),
       el("p", { class: "sub" }, "예산이나 현금을 비워 두면 남은 금액을 표시하지 않아요. 환율을 바꾸면 원화 금액이 모두 다시 계산돼요.")
-    ], [el("button", { type: "submit", class: "btn primary" }, "저장")], () => {
+    ].flat(), [el("button", { type: "submit", class: "btn primary" }, "저장")], () => {
       const newRate = readNumber(rate.value);
       if (newRate < 100 || newRate > 5000) {
         error.textContent = "환율은 100엔 기준이에요. 예: 830";
         rate.focus();
         return;
       }
-      commit([{
-        type: "settings",
-        fields: changedOnly({ budgetJpy, cashJpy, krwPer100Jpy }, {
-          budgetJpy: readNumber(budget.value), cashJpy: readNumber(cash.value), krwPer100Jpy: newRate
-        })
-      }], "저장했어요");
+      const fields = { krwPer100Jpy: newRate };
+      boxes.forEach((b) => { fields[b.key] = readNumber(b.input.value); });
+      commit([{ type: "settings", fields: changedOnly(settings, fields) }], "저장했어요");
       closeSheet();
       render();
     });
@@ -1243,6 +1269,8 @@
 
     const person = data.people.find((p) => p.id === me);
     openSheet("설정", [
+      el("div", { class: "label" }, "화면 크기"),
+      scaleControl(),
       el("div", { class: "label" }, "함께 쓰기"),
       !auth.owner && item("🔗", "함께 쓰기 연결", "토큰을 넣으면 두 휴대폰에서 같은 일정을 봐요", openSetup),
       auth.owner && item("👤", `이 기기는 ${person ? person.name : "?"}`, "누르면 바꿀 수 있어요", openMeSheet),
@@ -1259,6 +1287,33 @@
       item("📌", "지금 일정을 처음 일정으로 저장", "되돌렸을 때 돌아올 기준을 지금 일정과 장소로 바꿔요", saveBaseline),
       item("↩️", "처음 일정으로 되돌리기", "일정과 장소만 되돌리고 지출은 그대로 둬요", resetToBaseline, "danger")
     ], [], () => {});
+  }
+
+  // − 100% ＋
+  function scaleControl() {
+    const value = el("strong", { "aria-live": "polite" });
+    const change = (step) => {
+      scale = SCALES[SCALES.indexOf(scale) + step] || scale;
+      try { localStorage.setItem(SCALE_KEY, String(scale)); } catch (e) { /* 저장 못 해도 지금은 적용 */ }
+      const before = window.innerWidth;
+      applyScale();
+      show();
+      // 아이폰이 바로 반영하지 않으면 새로고침해서 적용
+      if (/iPhone|iPad|iPod/.test(navigator.userAgent)) {
+        setTimeout(() => { if (window.innerWidth === before) location.reload(); }, 600);
+      }
+    };
+    const minus = el("button", { type: "button", class: "btn", "aria-label": "화면 작게", onclick: () => change(-1) }, "−");
+    const plus = el("button", { type: "button", class: "btn", "aria-label": "화면 크게", onclick: () => change(1) }, "＋");
+    function show() {
+      value.textContent = `${scale}%`;
+      minus.disabled = scale === SCALES[0];
+      plus.disabled = scale === SCALES[SCALES.length - 1];
+    }
+    show();
+    return el("div", {},
+      el("div", { class: "scale" }, minus, value, plus),
+      el("p", { class: "sub" }, "글자가 잘리면 −를 눌러 보세요. 이 휴대폰에만 적용돼요. (PC에서는 Ctrl과 + − 키)"));
   }
 
   function openNameSheet() {
@@ -1761,8 +1816,8 @@
 
   function daySelect(value) {
     const select = el("select", {},
-      data.days.map((d) => el("option", { value: d.date }, `${dayLabel(d.date)} ${d.title}`)),
-      el("option", { value: "" }, "💡 보관함 (날짜 미정)"));
+      data.days.map((d) => el("option", { value: d.date }, dayLabel(d.date))),
+      el("option", { value: "" }, "💡 보관함"));
     select.value = value;
     return select;
   }

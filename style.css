@@ -110,6 +110,11 @@ main {
   border-color: var(--chip-on);
 }
 .day span, .day small { display: block; }
+@media (max-width: 340px) {
+  .days { gap: 4px; margin: 0 -10px; padding: 12px 10px 8px; }
+  .day { font-size: 14px; letter-spacing: -.4px; }
+  .top h1 { font-size: 16px; }
+}
 .day small { font-size: 14px; font-weight: 400; }
 
 /* ---------- 그날 요약 ---------- */
@@ -251,14 +256,16 @@ input[type="checkbox"] { flex: none; width: 24px; height: 24px; margin: 0; accen
 .spend-top, .card-box { margin-top: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
 .spend-top .label, .tile .label { margin-bottom: 0; }
 .hero { margin: 0; font-size: 34px; font-weight: 700; line-height: 1.25; }
-.meter, .bar { height: 10px; border-radius: 4px; background: var(--bg); overflow: hidden; }
-.meter { margin: 12px 0 4px; }
-.meter span, .bar span { display: block; height: 100%; min-width: 3px; border-radius: 0 4px 4px 0; background: var(--bar); }
-.meter span.over { background: var(--red); }
+.bar { height: 10px; border-radius: 4px; background: var(--bg); overflow: hidden; }
+.bar span { display: block; height: 100%; min-width: 3px; border-radius: 0 4px 4px 0; background: var(--bar); }
 .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
 .tile { display: flex; flex-direction: column; padding: 10px 12px; border-radius: 10px; background: var(--bg); }
 .tile strong { font-size: 19px; }
 .tile strong.over { color: var(--red); }
+.left { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 14px; color: var(--sub); }
+.left > * { display: block; }
+.tile .left strong { font-size: 17px; color: var(--text); }
+.tile .left strong.over { color: var(--red); }
 .card-box h2 { margin: 0 0 8px; font-size: 18px; }
 .card-box > .sub { margin-top: 10px; font-size: 16px; }
 .bars { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
@@ -266,6 +273,7 @@ input[type="checkbox"] { flex: none; width: 24px; height: 24px; margin: 0; accen
 .line small { display: block; font-size: 14px; color: var(--sub); }
 .line > strong { flex: none; }
 .choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.choice.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .choice .btn { padding: 0 4px; }
 .choice .btn[aria-pressed="true"] { border: 2px solid var(--red); color: var(--red); }
 .choice .btn[aria-pressed="false"] { font-weight: 400; }
@@ -293,6 +301,8 @@ input[type="text"].amount { min-height: 60px; font-size: 28px; font-weight: 700;
 .menu.danger strong { color: var(--red); }
 .menu:focus-within { outline: 3px solid var(--red); outline-offset: 2px; }
 .sheet-foot:empty { display: none; }
+.scale { display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: center; margin: -2px 0 6px; text-align: center; }
+.scale .btn { font-size: 24px; min-height: 50px; }
 .sheet-body:has(.menu) { padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
 
 /* ---------- 동기화 표시·첫 화면 ---------- */
@@ -346,6 +356,9 @@ input[type="text"], input[type="url"], input[type="time"], input[type="date"], s
   font-size: 17px;
   background: var(--bg);
 }
+/* 아이폰에서 날짜·시간 칸이 옆으로 넘치지 않게 */
+input[type="time"], input[type="date"] { -webkit-appearance: none; appearance: none; max-width: 100%; text-align: left; }
+input::-webkit-date-and-time-value { text-align: left; }
 textarea { resize: vertical; line-height: 1.5; }
 ::placeholder { color: var(--sub); opacity: .8; }
 
